@@ -2,7 +2,7 @@ export interface Transaction {
   id: string;
   description: string;
   amount: number;
-  type: 'income' | 'expense';
+  type: 'income' | 'expense' | 'investment';
   category: string;
   is_essential: boolean;
   date: string;
@@ -17,10 +17,12 @@ export interface InsightAlert {
 export interface FinancialAnalysis {
   totalIncome: number;
   totalExpense: number;
-  balance: number;
+  totalInvested: number;
+  freeBalance: number;
   essentialTotal: number;
   nonEssentialTotal: number;
-  suggestedSavings: number;
+  suggestedSavingsGoal: number;
+  remainingToSave: number;
   dailySpendingLimit: number;
   remainingDays: number;
   topCategory: { name: string; amount: number; percentage: number } | null;
@@ -38,7 +40,13 @@ export function analyzeFinances(
 
   const expenses = transactions.filter((t) => t.type === 'expense');
   const totalExpense = expenses.reduce((acc, t) => acc + Number(t.amount), 0);
-  const balance = totalIncome - totalExpense;
+
+  const totalInvested = transactions
+    .filter((t) => t.type === 'investment')
+    .reduce((acc, t) => acc + Number(t.amount), 0);
+
+  // Saldo que realmente sobra livre na conta corrente movimentada
+  const freeBalance = totalIncome - totalExpense - totalInvested;
 
   const essentialTotal = expenses
     .filter((t) => t.is_essential)
@@ -48,7 +56,7 @@ export function analyzeFinances(
     .filter((t) => !t.is_essential)
     .reduce((acc, t) => acc + Number(t.amount), 0);
 
-  // Agrupamento por categoria
+  // Agrupamento por categoria (apenas despesas reais)
   const catMap: Record<string, number> = {};
   expenses.forEach((t) => {
     catMap[t.category] = (catMap[t.category] || 0) + Number(t.amount);
@@ -77,44 +85,58 @@ export function analyzeFinances(
     ? Math.max(1, daysInMonth - now.getDate() + 1)
     : daysInMonth;
 
-  // Sugestão ideal de economia (20% da renda ou saldo livre se menor)
-  const ideal20Percent = totalIncome * 0.2;
-  const suggestedSavings =
-    totalIncome > 0 ? Math.max(0, Math.min(ideal20Percent, balance)) : 0;
+  // Meta ideal de economia (20% da renda) e quanto ainda falta guardar
+  const suggestedSavingsGoal = totalIncome * 0.2;
+  const remainingToSave = Math.max(0, suggestedSavingsGoal - totalInvested);
 
-  // Quanto pode gastar por dia sem comprometer a reserva sugerida
-  const availableToSpend = Math.max(0, balance - suggestedSavings);
+  // Quanto pode gastar por dia sem mexer no dinheiro que ainda falta guardar
+  const safeToSpend = Math.max(0, freeBalance - remainingToSave);
   const dailySpendingLimit =
-    remainingDays > 0 ? availableToSpend / remainingDays : 0;
+    remainingDays > 0 ? safeToSpend / remainingDays : 0;
 
   // Motor de Regras para Pontos de Atenção
   const alerts: InsightAlert[] = [];
 
-  if (totalIncome === 0 && totalExpense === 0) {
+  if (totalIncome === 0 && totalExpense === 0 && totalInvested === 0) {
     alerts.push({
       type: 'info',
-      title: 'Comece lançando sua renda e gastos',
+      title: 'Comece lançando sua renda e movimentações',
       description:
-        'Adicione seu salário ou entradas primeiro para calcularmos automaticamente quanto você pode gastar por dia e quanto deve guardar.',
+        'Adicione seu salário primeiro para calcularmos quanto guardar na caixinha e o seu teto diário de gastos.',
     });
   } else {
-    // 1. Alerta de Saldo Negativo ou Crítico
-    if (balance < 0) {
+    // 1. Alerta de Saldo Livre Negativo ou Crítico
+    if (freeBalance < 0) {
       alerts.push({
         type: 'danger',
-        title: 'Atenção: Gastos maiores que a renda',
-        description: `Você gastou R$ ${Math.abs(balance).toFixed(2)} a mais do que entrou este mês. Evite novos gastos não essenciais imediatamente.`,
+        title: 'Atenção: Saídas e reservas maiores que a entrada',
+        description: `Sua conta está R$ ${Math.abs(freeBalance).toFixed(2)} acima do valor que entrou este mês. Evite novos gastos ou resgate apenas o necessário da caixinha se precisar cobrir a conta.`,
       });
-    } else if (totalIncome > 0 && balance < totalIncome * 0.1) {
+    } else if (totalIncome > 0 && freeBalance < totalIncome * 0.1) {
       alerts.push({
         type: 'warning',
-        title: 'Margem de segurança muito baixa',
+        title: 'Saldo livre na conta corrente está baixo',
         description:
-          'Resta menos de 10% da sua renda livre. Segure compras por impulso até o próximo recebimento.',
+          'Resta menos de 10% da sua renda livre para o dia a dia. Segure compras por impulso até o próximo recebimento.',
       });
     }
 
-    // 2. Alerta de Gastos Não Essenciais (Regra dos 30%)
+    // 2. Feedback sobre a Meta de Caixinha / Economia
+    if (totalIncome > 0 && totalInvested >= suggestedSavingsGoal) {
+      alerts.push({
+        type: 'success',
+        title: 'Meta de economia do mês atingida!',
+        description: `Parabéns! Você já guardou R$ ${totalInvested.toFixed(2)} (meta recomendada de R$ ${suggestedSavingsGoal.toFixed(2)}). O saldo livre restante pode ser gerenciado com tranquilidade.`,
+      });
+    } else if (totalIncome > 0 && totalInvested > 0 && remainingToSave > 0) {
+      alerts.push({
+        type: 'info',
+        title: 'Progresso da sua caixinha',
+        description: `Você já guardou R$ ${totalInvested.toFixed(2)} este mês. Faltam R$ ${remainingToSave.toFixed(2)} para bater os 20% recomendados.`,
+      });
+    }
+
+    // 3. Alerta de Gastos Não Essenciais (Regra dos 30%)
     if (totalIncome > 0 && nonEssentialTotal > totalIncome * 0.3) {
       const pct = ((nonEssentialTotal / totalIncome) * 100).toFixed(0);
       alerts.push({
@@ -124,7 +146,7 @@ export function analyzeFinances(
       });
     }
 
-    // 3. Alerta de Concentração em uma única Categoria
+    // 4. Alerta de Concentração em uma única Categoria
     if (topCategory && totalIncome > 0 && topCategory.amount > totalIncome * 0.35) {
       const incomePct = ((topCategory.amount / totalIncome) * 100).toFixed(0);
       alerts.push({
@@ -134,12 +156,12 @@ export function analyzeFinances(
       });
     }
 
-    // 4. Feedback Positivo se estiver dentro da meta
-    if (totalIncome > 0 && balance >= ideal20Percent && alerts.length === 0) {
+    // 5. Feedback Positivo Geral (caso ainda não tenha investido mas esteja no azul)
+    if (totalIncome > 0 && totalInvested === 0 && freeBalance >= suggestedSavingsGoal && alerts.length === 0) {
       alerts.push({
         type: 'success',
         title: 'Saúde financeira excelente!',
-        description: `Você está mantendo seus gastos sob controle e tem margem para guardar os 20% recomendados (R$ ${ideal20Percent.toFixed(2)}) este mês.`,
+        description: `Seus gastos estão sob controle e você já tem saldo livre para transferir os R$ ${suggestedSavingsGoal.toFixed(2)} recomendados para a sua caixinha.`,
       });
     }
   }
@@ -147,10 +169,12 @@ export function analyzeFinances(
   return {
     totalIncome,
     totalExpense,
-    balance,
+    totalInvested,
+    freeBalance,
     essentialTotal,
     nonEssentialTotal,
-    suggestedSavings,
+    suggestedSavingsGoal,
+    remainingToSave,
     dailySpendingLimit,
     remainingDays,
     topCategory,
