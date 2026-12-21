@@ -18,6 +18,7 @@ import {
   Loader2,
   Sun,
   Moon,
+  Activity,
 } from 'lucide-react';
 
 const CATEGORIES = [
@@ -57,7 +58,6 @@ export function Dashboard({ userEmail }: { userEmail?: string }) {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
-  // Estados do formulário
   const [description, setDescription] = useState('');
   const [amount, setAmount] = useState('');
   const [type, setType] = useState<'income' | 'expense' | 'investment'>('expense');
@@ -137,6 +137,23 @@ export function Dashboard({ userEmail }: { userEmail?: string }) {
     setTransactions((prev) => prev.filter((t) => t.id !== id));
     await supabase.from('transactions').delete().eq('id', id);
   };
+
+  // Estilos dinâmicos do Termômetro de Saúde Financeira
+  const healthBadgeStyles = {
+    slate: 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300',
+    emerald: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30',
+    sky: 'bg-sky-500/15 text-sky-700 dark:text-sky-400 border border-sky-500/30',
+    amber: 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30',
+    rose: 'bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30',
+  }[analysis.health.statusColor];
+
+  const healthBarColor = {
+    slate: 'bg-slate-400',
+    emerald: 'bg-emerald-500',
+    sky: 'bg-sky-500',
+    amber: 'bg-amber-500',
+    rose: 'bg-rose-500',
+  }[analysis.health.statusColor];
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 pb-12 transition-colors">
@@ -248,6 +265,38 @@ export function Dashboard({ userEmail }: { userEmail?: string }) {
             <h2 className="text-base sm:text-lg font-semibold text-slate-900 dark:text-white">
               Análise Inteligente & Recomendações
             </h2>
+          </div>
+
+          {/* Termômetro / Nota da Saúde Financeira */}
+          <div className="bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800/80 rounded-xl p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Activity className="w-4 h-4 text-slate-500 dark:text-slate-400" />
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                  Saúde Financeira do Mês
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-bold text-slate-900 dark:text-white">
+                  {analysis.health.score}/100 pts
+                </span>
+                <span className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${healthBadgeStyles}`}>
+                  {analysis.health.label}
+                </span>
+              </div>
+            </div>
+
+            {/* Barra de Progresso do Termômetro */}
+            <div className="w-full h-2.5 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
+              <div
+                className={`h-full transition-all duration-500 rounded-full ${healthBarColor}`}
+                style={{ width: `${analysis.health.score}%` }}
+              />
+            </div>
+
+            <p className="text-xs text-slate-600 dark:text-slate-400">
+              {analysis.health.summary}
+            </p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
