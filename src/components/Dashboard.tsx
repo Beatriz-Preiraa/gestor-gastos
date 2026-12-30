@@ -19,6 +19,8 @@ import {
   Sun,
   Moon,
   Activity,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 
 const CATEGORIES = [
@@ -31,6 +33,8 @@ const CATEGORIES = [
   'Compras',
   'Outros',
 ];
+
+const INITIAL_VISIBLE_TRANSACTIONS = 5;
 
 const formatCurrency = (val: number) =>
   val.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -57,6 +61,9 @@ export function Dashboard({ userEmail }: { userEmail?: string }) {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+
+  // Estado para controlar "Mostrar mais / Mostrar menos"
+  const [showAllTransactions, setShowAllTransactions] = useState(false);
 
   const [description, setDescription] = useState('');
   const [amount, setAmount] = useState('');
@@ -87,6 +94,7 @@ export function Dashboard({ userEmail }: { userEmail?: string }) {
   };
 
   useEffect(() => {
+    setShowAllTransactions(false); // Recolhe novamente ao trocar de mês
     fetchTransactions();
   }, [selectedMonth]);
 
@@ -94,6 +102,14 @@ export function Dashboard({ userEmail }: { userEmail?: string }) {
     () => analyzeFinances(transactions, selectedMonth),
     [transactions, selectedMonth]
   );
+
+  // Lista fatiada conforme o estado de expansão
+  const visibleTransactions = showAllTransactions
+    ? transactions
+    : transactions.slice(0, INITIAL_VISIBLE_TRANSACTIONS);
+
+  const hasMoreTransactions = transactions.length > INITIAL_VISIBLE_TRANSACTIONS;
+  const hiddenCount = transactions.length - INITIAL_VISIBLE_TRANSACTIONS;
 
   const handleAddTransaction = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -138,7 +154,6 @@ export function Dashboard({ userEmail }: { userEmail?: string }) {
     await supabase.from('transactions').delete().eq('id', id);
   };
 
-  // Estilos dinâmicos do Termômetro de Saúde Financeira
   const healthBadgeStyles = {
     slate: 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300',
     emerald: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30',
@@ -286,7 +301,6 @@ export function Dashboard({ userEmail }: { userEmail?: string }) {
               </div>
             </div>
 
-            {/* Barra de Progresso do Termômetro */}
             <div className="w-full h-2.5 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
               <div
                 className={`h-full transition-all duration-500 rounded-full ${healthBarColor}`}
@@ -381,7 +395,7 @@ export function Dashboard({ userEmail }: { userEmail?: string }) {
         </section>
 
         {/* 3. Grade Inferior: Novo Lançamento + Categorias + Histórico */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Coluna Esquerda: Formulário Rápido */}
           <div className="lg:col-span-5 space-y-6">
             <form
@@ -585,11 +599,28 @@ export function Dashboard({ userEmail }: { userEmail?: string }) {
             )}
           </div>
 
-          {/* Coluna Direita: Lista de Movimentações */}
+          {/* Coluna Direita: Lista de Movimentações com Mostrar Mais / Menos */}
           <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs">
-            <h3 className="font-semibold text-slate-900 dark:text-white text-base mb-4">
-              Movimentações do Mês ({transactions.length})
-            </h3>
+            <div className="flex items-center justify-between gap-2 mb-4">
+              <h3 className="font-semibold text-slate-900 dark:text-white text-base">
+                Movimentações do Mês ({transactions.length})
+              </h3>
+
+              {hasMoreTransactions && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllTransactions(!showAllTransactions)}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 hover:text-emerald-500 dark:text-emerald-400 dark:hover:text-emerald-300 transition-colors cursor-pointer"
+                >
+                  <span>{showAllTransactions ? 'Mostrar menos' : 'Ver todas'}</span>
+                  {showAllTransactions ? (
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              )}
+            </div>
 
             {loading ? (
               <div className="py-12 flex justify-center text-emerald-500">
@@ -600,58 +631,81 @@ export function Dashboard({ userEmail }: { userEmail?: string }) {
                 Nenhuma movimentação registrada neste mês ainda.
               </div>
             ) : (
-              <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                {transactions.map((t) => (
-                  <div
-                    key={t.id}
-                    className="py-3.5 flex items-center justify-between gap-3"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <p className="font-medium text-sm text-slate-900 dark:text-white truncate">
-                          {t.description}
+              <>
+                <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                  {visibleTransactions.map((t) => (
+                    <div
+                      key={t.id}
+                      className="py-3.5 flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <p className="font-medium text-sm text-slate-900 dark:text-white truncate">
+                            {t.description}
+                          </p>
+                          {t.type === 'expense' && !t.is_essential && (
+                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20 shrink-0">
+                              Supérfluo
+                            </span>
+                          )}
+                          {t.type === 'investment' && (
+                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border border-indigo-500/20 shrink-0">
+                              Caixinha
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                          {t.category} •{' '}
+                          {new Date(t.date + 'T00:00:00').toLocaleDateString('pt-BR')}
                         </p>
-                        {t.type === 'expense' && !t.is_essential && (
-                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20 shrink-0">
-                            Supérfluo
-                          </span>
-                        )}
-                        {t.type === 'investment' && (
-                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border border-indigo-500/20 shrink-0">
-                            Caixinha
-                          </span>
-                        )}
                       </div>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                        {t.category} •{' '}
-                        {new Date(t.date + 'T00:00:00').toLocaleDateString('pt-BR')}
-                      </p>
-                    </div>
 
-                    <div className="flex items-center gap-3 shrink-0">
-                      <span
-                        className={`text-sm font-semibold ${
-                          t.type === 'income'
-                            ? 'text-emerald-600 dark:text-emerald-400'
-                            : t.type === 'investment'
-                            ? 'text-indigo-600 dark:text-indigo-400'
-                            : 'text-rose-600 dark:text-rose-400'
-                        }`}
-                      >
-                        {t.type === 'income' ? '+' : t.type === 'investment' ? '→' : '-'}{' '}
-                        {formatCurrency(Number(t.amount))}
-                      </span>
-                      <button
-                        onClick={() => handleDelete(t.id)}
-                        title="Excluir"
-                        className="text-slate-400 hover:text-rose-500 p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      <div className="flex items-center gap-3 shrink-0">
+                        <span
+                          className={`text-sm font-semibold ${
+                            t.type === 'income'
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : t.type === 'investment'
+                              ? 'text-indigo-600 dark:text-indigo-400'
+                              : 'text-rose-600 dark:text-rose-400'
+                          }`}
+                        >
+                          {t.type === 'income' ? '+' : t.type === 'investment' ? '→' : '-'}{' '}
+                          {formatCurrency(Number(t.amount))}
+                        </span>
+                        <button
+                          onClick={() => handleDelete(t.id)}
+                          title="Excluir"
+                          className="text-slate-400 hover:text-rose-500 p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+
+                {/* Botão Mostrar Mais / Mostrar Menos no Rodapé */}
+                {hasMoreTransactions && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllTransactions(!showAllTransactions)}
+                    className="w-full mt-3 py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-950 dark:hover:bg-slate-800/80 border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    {showAllTransactions ? (
+                      <>
+                        <ChevronUp className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                        <span>Mostrar menos</span>
+                      </>
+                    ) : (
+                      <>
+                        <ChevronDown className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                        <span>Mostrar mais ({hiddenCount} restantes)</span>
+                      </>
+                    )}
+                  </button>
+                )}
+              </>
             )}
           </div>
         </div>
